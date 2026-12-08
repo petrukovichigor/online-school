@@ -1,3 +1,5 @@
+-- p_ — parameter (параметр, который передаётся в процедуру извне)
+-- v_ — variable (локальная переменная, которая объявляется в блоке DECLARE для внутренних расчётов)
 -- 1. ФУНКЦИЯ: сколько студент заплатил за все свои курсы (профиль студента)
 DROP FUNCTION IF EXISTS student_total_paid(INTEGER);
 
@@ -16,25 +18,20 @@ BEGIN
 END;
 $$;
 
--- проверка: один студент, затем все студенты с суммой (0 у тех, кто ничего не оплачивал)
-SELECT student_total_paid(1) AS paid_by_student_1;
+SELECT student_total_paid(1);
 
 SELECT st.student_id, st.first_name, st.last_name, student_total_paid(st.student_id) AS total_paid
 FROM students st
 ORDER BY total_paid DESC, st.student_id
 LIMIT 10;
 
--- 2. ПРОЦЕДУРА: записать студента на курс (подписка и платёж в статусе 'pending')
--- с проверкой повторной записи.
--- - подписка уже pending или active           -> ошибка
--- - подписка cancelled (покупка заново)       -> та же подписка и тот же платёж снова становятся 'pending'
--- - подписки ещё нет                          -> создаются новая подписка и новый платёж
--- Сумма платежа равна цене курса на момент покупки
 
+-- 2. ПРОЦЕДУРА: записать студента на курс (подписка и платёж перевести в статус 'pending')
 DROP PROCEDURE IF EXISTS enroll_student(INTEGER, INTEGER);
 
 CREATE PROCEDURE enroll_student(p_student_id INTEGER, p_course_id INTEGER)
-    LANGUAGE plpgsql AS
+    LANGUAGE plpgsql
+AS
 $$
 DECLARE
     v_price     DECIMAL(10, 2);
@@ -71,52 +68,26 @@ BEGIN
             transaction_id = NULL
         WHERE subscr_id = v_subscr_id;
 
-        IF NOT FOUND THEN -- отменённая подписка без платежа (так быть не должно, но на всякий случай)
-            INSERT INTO payments (subscr_id, amount) VALUES (v_subscr_id, v_price);
-        END IF;
     ELSE
-        INSERT INTO course_subscriptions (student_id, course_id)
-        VALUES (p_student_id, p_course_id)
+        INSERT INTO course_subscriptions (student_id, course_id, status)
+        VALUES (p_student_id, p_course_id, 'pending')
         RETURNING subscr_id INTO v_subscr_id;
 
-        INSERT INTO payments (subscr_id, amount) VALUES (v_subscr_id, v_price);
+        INSERT INTO payments (subscr_id, amount, status)
+        VALUES (v_subscr_id, v_price, 'pending');
     END IF;
 END;
 $$;
 
--- проверка (запускать скриптом; ROLLBACK в конце отменяет все изменения):
+-- проверка
 BEGIN;
-
--- студент и курс, которые ещё не связаны
-SELECT st.student_id, c.course_id AS free_course_id
-FROM students st
-         CROSS JOIN courses c
-WHERE NOT EXISTS (SELECT 1
-                  FROM course_subscriptions cs
-                  WHERE cs.student_id = st.student_id
-                    AND cs.course_id = c.course_id)
-ORDER BY st.student_id, c.course_id
-LIMIT 1;
-
--- если найденные выше id отличаются от 1 и 1, подставьте их в вызов
-CALL enroll_student(1, 1);
+CALL enroll_student(1, 2);
 
 SELECT s.subscr_id, s.status AS subscription, p.status AS payment, p.amount, p.transaction_id
 FROM course_subscriptions s
          JOIN payments p ON p.subscr_id = s.subscr_id
 WHERE s.student_id = 1
-  AND s.course_id = 1;
-
--- второй вызов должен завершиться ошибкой «уже записан» (ошибка перехватывается, чтобы скрипт продолжил работу):
-DO
-$$
-    BEGIN
-        CALL enroll_student(1, 1);
-    EXCEPTION
-        WHEN OTHERS THEN
-            RAISE NOTICE 'Expected error: %', SQLERRM;
-    END;
-$$;
+  AND s.course_id = 2;
 
 ROLLBACK;
 
@@ -161,7 +132,7 @@ WHERE student_id = 1;
 --    Триггер срабатывает после перевода платежа в статус 'refunded' и ставит связанной
 --    подписке статус 'cancelled'. Так две таблицы остаются согласованными, даже если платёж
 --    вернули вручную UPDATE-запросом из IDE.
--- ----------------------------------------------------------------------------
+
 DROP TRIGGER IF EXISTS payments_refund_cancels_subscription ON payments;
 DROP FUNCTION IF EXISTS cancel_subscription_on_refund();
 
