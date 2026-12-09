@@ -1,0 +1,2 @@
+SELECT * FROM lessons
+LIMIT 1;
