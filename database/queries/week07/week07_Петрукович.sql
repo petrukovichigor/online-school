@@ -14,7 +14,7 @@ UPDATE courses
 SET price = 100
 WHERE course_id = 52;
 
--- 3. Удалить урок вместе с его домашним заданием и сдачами работ (каскадное ПРИНУДИТЕЛЬНОЕ удаление ВСЕГО)
+-- 3. Удалить урок вместе с его домашним заданием и сдачами работ (ПРИНУДИТЕЛЬНОЕ удаление ВСЕГО)
 WITH target_lesson   AS (SELECT MAX(lesson_id) AS id
                          FROM lessons),
      del_submissions AS (

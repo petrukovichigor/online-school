@@ -92,93 +92,65 @@ WHERE s.student_id = 1
 ROLLBACK;
 
 -- 3. ИНДЕКС по подпискам студента (запрос «Мои курсы»)
--- Запрос «Мои курсы»:  SELECT course_id, status FROM course_subscriptions WHERE student_id = ?
--- Ограничение UNIQUE (student_id, course_id) уже имеет индекс, который находит строки по student_id,
--- но в нём нет колонки status, поэтому для каждой найденной строки база всё равно обращается к таблице.
--- Покрывающий индекс хранит student_id в ключе, а course_id и status внутри себя (INCLUDE),
--- поэтому этот запрос обслуживается одним индексом (Index Only Scan) без чтения таблицы.
--- Цена индекса: дополнительное место и чуть более медленные INSERT/UPDATE в course_subscriptions.
-
 DROP INDEX IF EXISTS idx_subscriptions_student_covering;
 
--- ДО индекса: индекса, который содержит status, нет, поэтому приходится читать саму таблицу
--- (ожидается Seq Scan либо Bitmap Index Scan по subscriptions_student_course_unique и затем Bitmap Heap Scan;
---  какой именно план, зависит от статистики таблицы, в обоих случаях таблица читается).
+-- Индекса, который содержит status нет, поэтому приходится читать саму таблицу
+-- ДО ИМДЕКСА ДЕЛАЕТ Seq Scan
 EXPLAIN ANALYZE
 SELECT course_id, status
 FROM course_subscriptions
 WHERE student_id = 1;
 
-CREATE INDEX idx_subscriptions_student_covering
-    ON course_subscriptions (student_id) INCLUDE (course_id, status);
+-- Ускоряет поиск курсов студента и их статусов (Index Only Scan) + защищает от дублей подписок
+CREATE UNIQUE INDEX idx_subscriptions_student_covering
+    ON course_subscriptions (student_id, course_id) INCLUDE (status);
 
--- VACUUM помечает страницы таблицы как «полностью видимые», что нужно для Index Only Scan;
--- ANALYZE обновляет статистику.
--- (VACUUM нельзя выполнять внутри транзакции: запускайте в режиме авто-коммита.)
+-- чтобы сразу увидеть чистый Index Only Scan (Heap Fetches: 0)
 VACUUM ANALYZE course_subscriptions;
 
--- ПОСЛЕ индекса
--- (ожидается: Index Only Scan using idx_subscriptions_student_covering, Heap Fetches: 0,
---  то есть ответ берётся из одного индекса, к таблице база не обращается).
+-- ПОСЛЕ индекса ответ берётся из одного индекса, к таблице база не обращается
 EXPLAIN ANALYZE
 SELECT course_id, status
 FROM course_subscriptions
 WHERE student_id = 1;
 
--- Примечание: на таблице в несколько сотен строк разница во времени крошечная (доли миллисекунды).
--- Работу индекса показывает разница в плане; с ростом таблицы она становится заметнее и по времени.
-
--- 4. ТРИГГЕР: при возврате платежа подписка автоматически отменяется
---    Триггер срабатывает после перевода платежа в статус 'refunded' и ставит связанной
---    подписке статус 'cancelled'. Так две таблицы остаются согласованными, даже если платёж
---    вернули вручную UPDATE-запросом из IDE.
+-- 4. ТРИГГЕР: при возврате платежа подписка автоматически отменяется. Так две таблицы остаются согласованными, даже если платёж
+-- вернули вручную UPDATE-запросом из IDE.
 
 DROP TRIGGER IF EXISTS payments_refund_cancels_subscription ON payments;
 DROP FUNCTION IF EXISTS cancel_subscription_on_refund();
 
-CREATE FUNCTION cancel_subscription_on_refund() RETURNS trigger AS
+CREATE FUNCTION cancel_subscription_on_refund()
+RETURNS trigger
+LANGUAGE plpgsql
+AS
 $$
 BEGIN
     UPDATE course_subscriptions
     SET status = 'cancelled'
     WHERE subscr_id = NEW.subscr_id
       AND status <> 'cancelled';
-
     RETURN NULL; -- триггер AFTER: возвращаемое значение игнорируется
 END;
-$$ LANGUAGE plpgsql;
+$$;
 
 CREATE TRIGGER payments_refund_cancels_subscription
     AFTER UPDATE OF status
     ON payments
     FOR EACH ROW
-    WHEN (NEW.status = 'refunded' AND OLD.status IS DISTINCT FROM 'refunded')
+    WHEN (NEW.status = 'refunded' AND OLD.status <> 'refunded') -- можно вместо <> написать IS DISTINCT FROM
 EXECUTE FUNCTION cancel_subscription_on_refund();
 
--- проверка: возвращаем один оплаченный платёж и смотрим на подписку, затем откатываем всё
+-- проверка
 BEGIN;
-
-SELECT p.payment_id, p.status AS payment, s.status AS subscription
-FROM payments p
-         JOIN course_subscriptions s ON s.subscr_id = p.subscr_id
-WHERE p.status = 'paid'
-  AND s.status = 'active'
-ORDER BY p.payment_id
-LIMIT 1;
 
 UPDATE payments
 SET status = 'refunded'
-WHERE payment_id = (SELECT p.payment_id
-                    FROM payments p
-                             JOIN course_subscriptions s ON s.subscr_id = p.subscr_id
-                    WHERE p.status = 'paid'
-                      AND s.status = 'active'
-                    ORDER BY p.payment_id
-                    LIMIT 1)
+WHERE payment_id = 1
 RETURNING payment_id, status, subscr_id;
 
 SELECT s.subscr_id, s.status AS subscription_after_refund
 FROM course_subscriptions s
-WHERE s.subscr_id = (SELECT subscr_id FROM payments WHERE status = 'refunded' ORDER BY payment_id LIMIT 1);
+WHERE s.subscr_id = 1;
 
 ROLLBACK;
