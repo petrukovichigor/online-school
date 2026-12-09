@@ -62,6 +62,8 @@ BEGIN
     VALUES (v_next_position, p_course_id, p_title, p_video_url);
 END;
 
+$$;
+
 -- пример вызова процедуры (добавит 5-й урок в курс с id = 1):
 CALL public.add_lesson_to_end(1, 'Итоговый проект: разбор ошибок', 'https://youtube.com/watch?v=dQw4w9WgXcQ');
 
