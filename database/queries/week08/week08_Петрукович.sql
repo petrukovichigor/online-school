@@ -92,7 +92,7 @@ WHERE s.student_id = 1
 ROLLBACK;
 
 -- 3. ИНДЕКС по подпискам студента (запрос «Мои курсы»)
-DROP INDEX IF EXISTS idx_subscriptions_student_covering;
+DROP INDEX IF EXISTS idx_subscriptions_student;
 
 -- Индекса, который содержит status нет, поэтому приходится читать саму таблицу
 -- ДО ИМДЕКСА ДЕЛАЕТ Seq Scan
@@ -102,7 +102,7 @@ FROM course_subscriptions
 WHERE student_id = 1;
 
 -- Ускоряет поиск курсов студента и их статусов (Index Only Scan) + защищает от дублей подписок
-CREATE UNIQUE INDEX idx_subscriptions_student_covering
+CREATE UNIQUE INDEX idx_subscriptions_student
     ON course_subscriptions (student_id, course_id) INCLUDE (status);
 
 -- чтобы сразу увидеть чистый Index Only Scan (Heap Fetches: 0)
