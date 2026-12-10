@@ -28,10 +28,14 @@ REVOKE ALL ON TABLE payments FROM school_teacher;
 
 -- проверка
 
+GRANT school_teacher TO CURRENT_USER;
+GRANT INSERT ON TABLE audit_log TO school_teacher;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO school_teacher;
+
 SET ROLE school_teacher;
 
 INSERT INTO lessons (position, course_id, title, video_url)
-VALUES (9, 1, 'Error Handling and Exceptions', 'https://youtube.com')
+VALUES (9, 1, 'Error Handling and Exceptions', 'https://youtube.com/watch?v=dQw4w9WgXfP')
 RETURNING lesson_id, course_id, position, title;
 
 UPDATE homework_submissions
