@@ -17,7 +17,10 @@ CREATE TABLE audit_log (
 CREATE INDEX audit_log_changed_at_idx ON audit_log (changed_at DESC);
 CREATE INDEX audit_log_table_idx      ON audit_log (table_name, changed_at DESC);
 
-CREATE OR REPLACE FUNCTION audit_row_change() RETURNS trigger AS $$
+CREATE OR REPLACE FUNCTION audit_row_change() RETURNS trigger
+SECURITY DEFINER
+SET search_path = public
+AS $$
 DECLARE
     old_j   JSONB;
     new_j   JSONB;

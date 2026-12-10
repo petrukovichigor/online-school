@@ -1,7 +1,6 @@
 -- Роль finance (бухгалтерия)
 CREATE ROLE finance;
 GRANT USAGE ON SCHEMA public to finance;
-GRANT finance TO postgres;
 -- даем право читать ВСЕ из таблицы платежей, подписок, и курсов (там цена)
 GRANT SELECT ON payments, course_subscriptions, courses TO finance;
 -- в таблице учителей даем читать только ФИО, id, з/п и почту
@@ -15,6 +14,7 @@ CREATE USER buhgalter_anna WITH PASSWORD 'brbrpatapim';
 GRANT finance TO buhgalter_anna;
 
 -- Проверка под ролью: отчёт по платежам работает
+GRANT finance TO postgres;
 SET ROLE finance;
 -- отчет работает
 SELECT p.payment_id,
