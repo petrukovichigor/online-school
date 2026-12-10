@@ -1,0 +1,1 @@
+--TODO: Включить RLS (ENABLE ROW LEVEL SECURITY) на всех таблицах, чтобы убрать статус UNRESTRICTED в Supabase.
